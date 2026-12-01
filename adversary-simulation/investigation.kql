@@ -1,0 +1,41 @@
+// Phase 4 investigation queries, run in an Azure Data Explorer free cluster
+// against DC01's exported Security log (table: SecurityEvent, columns named as in Sentinel).
+// Times are UTC.
+
+// 1. Onboarding check: counts per event ID must match what Export-SecurityEvents.ps1 printed.
+SecurityEvent
+| summarize Events = count() by EventID
+| order by EventID asc
+
+// 2. Baseline triage: what were the failed logons in a quiet week?
+SecurityEvent
+| where EventID == 4625
+| project TimeGenerated, TargetAccount, IpAddress, LogonType, Status, SubStatus
+| order by TimeGenerated asc
+
+// 3. Confirm the theory (console typos): a successful interactive logon followed the failures.
+SecurityEvent
+| where EventID == 4624 and TargetAccount == @"LAB\Administrator"
+    and tostring(LogonType) == "2" and TimeGenerated > datetime(2026-12-01 15:54)
+| project TimeGenerated, TargetAccount, IpAddress, LogonType, AuthPackage
+| order by TimeGenerated asc
+
+// 4. Troubleshooting an empty result: has the new data actually arrived?
+SecurityEvent
+| summarize Events = count(), Latest = max(TimeGenerated)
+
+// 5. The attack window at a glance.
+SecurityEvent
+| where TimeGenerated > datetime(2026-12-01 18:40)
+| summarize Events = count(), First = min(TimeGenerated), Last = max(TimeGenerated) by EventID
+| order by EventID asc
+
+// 6. The password spray: which failures were real accounts and which were guessed names?
+//    0xc000006a = wrong password for a real account, 0xc0000064 = no such account.
+SecurityEvent
+| where EventID == 4625 and TimeGenerated > datetime(2026-12-01 18:46)
+| project TimeGenerated, TargetAccount, IpAddress, LogonType, SubStatus
+| order by TimeGenerated asc
+
+// Next: detection rules (password spray across accounts, RC4 service tickets, svc-sql network logon),
+// each tested so it fires on the attack and stays quiet on the baseline.

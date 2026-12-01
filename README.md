@@ -27,7 +27,7 @@ pfSense firewall  ── WAN: NAT ──→ internet
 └── LAN "labnet" (192.168.10.0/24)
       ├── DC01          192.168.10.10   Windows Server 2022 — Domain Controller
       ├── Wazuh Server  192.168.10.20   SIEM (manager + indexer + dashboard)
-      ├── Kali          (Phase 4)       Attacker
+      ├── Kali          192.168.10.104  Attacker (Phase 4, DHCP)
       └── Mgmt / client VMs
 ```
 
@@ -41,13 +41,14 @@ pfSense firewall  ── WAN: NAT ──→ internet
 - [x] **Phase 2 — Active Directory & IAM hardening**
 - [x] **Phase 3 — SIEM / Detection** (Wazuh)
 - [x] **CIS Benchmark hardening** (DC01 raised from 28% to 60%)
-- [ ] **Vulnerability management** (scan, triage, patch and verify, in progress)
-- [ ] Phase 4 — Adversary simulation (Kali → Kerberoasting → detection)
+- [x] **Vulnerability management** (1,753 findings patched to 1, critical and high to 0)
+- [ ] **Phase 4 — Adversary simulation** (attack chain run and investigated, detections in progress)
 - [ ] Phase 5 — Embedded / TPM tie-in (swtpm, links to fTPM research)
 
 ## Tech stack
 VirtualBox · pfSense CE · Windows Server 2022 (AD DS, DNS, GPO) ·
-Ubuntu Server · Wazuh · PowerShell · Git/GitHub
+Ubuntu Server · Wazuh · PowerShell · Kali Linux (NetExec, Impacket, John the Ripper) ·
+Azure Data Explorer (KQL) · Git/GitHub
 
 ---
 
@@ -192,20 +193,30 @@ exposure and severity.
 
 | Severity | Before | After patching |
 |----------|--------|----------------|
-| Critical | 30 | in progress |
-| High | 1,240 | in progress |
-| On CISA KEV | 83 | in progress |
+| All findings | 1,753 | 1 |
+| Critical | 30 | 0 |
+| High | 1,240 | 0 |
+| On CISA KEV | 83 | 0 |
+
+The one remaining finding is in the Wazuh agent itself, recorded as an accepted risk.
 
 Report and prioritised findings:
 [`vulnerability-triage/vulnerability-report.md`](vulnerability-triage/vulnerability-report.md).
-Monthly Patch Tuesday tracking: [`patch-log.md`](patch-log.md).
+Monthly Patch Tuesday tracking is planned.
 
 ---
 
-## Phase 4 — Adversary Simulation *(planned)*
-Kali attacker on `labnet`; Kerberoast `svc-sql`, crack the ticket offline,
-then detect the attack in Wazuh via event **4769**. Each attack paired with its
-corresponding detection — the headline attack→detect artifacts.
+## Phase 4 — Adversary Simulation *(in progress)*
+From a Kali VM on `labnet`, I ran a password spray (T1110.003), Kerberoasted
+`svc-sql` (T1558.003), cracked the ticket offline and reused the account
+(T1078.002). I then exported DC01's Security log and investigated it in KQL:
+the spray shows as 8 failed network logons from one IP in half a second, with
+SubStatus separating real accounts from guessed names, and the Kerberoasting
+as the only RC4 service ticket in the window. Custom Wazuh and KQL detections
+are next.
+
+Full write-up, timeline and queries:
+[`adversary-simulation/README.md`](adversary-simulation/README.md).
 
 ## Phase 5 — Embedded / TPM tie-in *(planned)*
 Software-TPM (swtpm) demo of key generation/attestation, linking the lab to
@@ -217,13 +228,13 @@ RSS-based physical-layer-security / fTPM dissertation research.
 ```
 homelab-soc-iam/
 ├── README.md
-├── patch-log.md               # monthly Patch Tuesday tracking
 ├── scripts/
 │   ├── Build-ADLab.ps1        # OUs, groups, users
 │   ├── Harden-ADLab.ps1       # password/audit policy, legacy-protocol disable
 │   └── Create-WeakAccount.ps1 # deliberately Kerberoastable svc-sql
 ├── cis-hardening/             # CIS script, results, GPO backup
 ├── vulnerability-triage/      # report, KEV matches, hotfix lists
+├── adversary-simulation/      # Phase 4 write-up, event export script, KQL
 ├── Docs/
 │   └── control-validation.md  # password-policy negative test
 └── Screenshots/               # verification evidence per phase
@@ -231,7 +242,8 @@ homelab-soc-iam/
 
 ## Notes
 - VM disk images (`*.vdi`, `*.iso`) are excluded via `.gitignore`.
-- Raw Wazuh exports are kept out of the repo. Write-ups and derived lists are published.
+- Raw Wazuh and DC01 event exports are kept out of the repo. Write-ups and derived lists are published.
+- Phase 4 attack artefacts (ticket hashes, wordlists) are never committed.
 - Lab passwords are typed in at run time. The one exception is the deliberately
   weak `svc-sql` password, which is the Phase 4 target.
 - Screenshots are scrubbed of sensitive/real-network data.

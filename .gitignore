@@ -1,4 +1,4 @@
-﻿# VM disk images and large binaries
+# VM disk images and large binaries
 VMS/
 *.vdi
 *.iso
@@ -16,3 +16,7 @@ lab-wordlist.txt
 # Large raw Wazuh exports (the write-ups and derived lists are kept)
 checks*.csv
 vulns-*.csv
+
+# Raw DC01 event exports (lab account names): the analysis is published, the raw data isn't
+dc01-*.csv
+*.evtx
