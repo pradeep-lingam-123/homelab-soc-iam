@@ -19,6 +19,14 @@ Before attacking, I confirmed DC01 audits **Success and Failure** for Logon, Cre
 Validation, Kerberos Authentication Service and Kerberos Service Ticket Operations
 (`auditpol`). Without those, every step below would be invisible to every tool.
 
+![Kali VM on the internal labnet network with no shared folders](screenshots/setup-01-kali-vm-labnet.png)
+
+![Kali leased 192.168.10.104 and reaches DC01](screenshots/setup-02-kali-reaches-dc01.png)
+
+![NetExec banner: DC01, lab.local, Windows Server 2022, signing on, SMBv1 off, null auth allowed](screenshots/setup-03-dc01-smb-banner.png)
+
+![DC01 audit policy: Success and Failure on all four subcategories](screenshots/setup-04-dc01-audit-policy.png)
+
 ## What I planted, and why
 
 These weaknesses are deliberate, so the report records them. The passwords themselves aren't published.
@@ -33,6 +41,10 @@ These weaknesses are deliberate, so the report records them. The passwords thems
   still carry.
 
 For context, the domain locks an account after **5 failed attempts in 15 minutes**.
+
+![Domain users and lockout policy](screenshots/setup-05-dc01-users-lockout.png)
+
+![Planting the weak passwords, SPN and RC4 setting on DC01 (passwords redacted)](screenshots/setup-06-dc01-planted-weaknesses.png)
 
 ## Attack timeline
 
@@ -56,6 +68,18 @@ All times UTC. Kali stamps mark when I started each step. DC01 times are when th
 - **Reuse:** `svc-sql` could read `IPC$`, `NETLOGON` and `SYSVOL` but had no access to `ADMIN$`
   or `C$`, so it isn't an administrator.
 
+Screenshots from Kali, with passwords redacted:
+
+![Step 1: the spray finds jsmith](screenshots/attack-01-password-spray.png)
+
+![Step 2: an RC4 service ticket for svc-sql](screenshots/attack-02-kerberoasting.png)
+
+![hashcat finds no OpenCL device in the VM](screenshots/attack-03-hashcat-no-opencl.png)
+
+![Step 3: John cracks the ticket](screenshots/attack-04-john-cracked.png)
+
+![Step 4: svc-sql share access, and the attack log with UTC stamps](screenshots/attack-05-svc-sql-reuse-and-attack-log.png)
+
 **Clock skew.** DC01 logged the step 4 logon at 19:09:05, but Kali's stamp, written before the
 command ran, says 19:13:38. The two clocks were at least four and a half minutes apart, close to
 the five-minute skew Kerberos allows. Next run, sync Kali to DC01 first.
@@ -73,7 +97,9 @@ I loaded a quiet week first, 140 events. The per-event counts in KQL matched the
 printed exactly: 4624 × 111, 4625 × 5, 4648 × 4, 4768 × 11, 4769 × 8, 4771 × 1. The 4769s also
 confirmed Kerberos service ticket auditing was on before the attack.
 
-![Baseline counts matched the export](screenshots/01-baseline-counts-verified.png)
+![PowerShell export on DC01 with counts per event ID](screenshots/investigation-01-baseline-export.png)
+
+![The same counts in KQL after ingestion](screenshots/investigation-02-baseline-counts-verified.png)
 
 ### 2. A benign case first
 
@@ -84,6 +110,10 @@ with the wrong password. A successful interactive logon at 15:55:23 confirmed it
 benign: an administrator mistyping at the console. A naive "more than 3 failures in 5 minutes"
 rule would have fired on it.
 
+![Five console failures: forward-slash typos and one wrong password](screenshots/investigation-03-console-typos.png)
+
+![A successful interactive logon at 15:55:23 confirms the theory](screenshots/investigation-04-typo-theory-confirmed.png)
+
 ### 3. Troubleshooting "no rows"
 
 After loading the attack export, my first spray query returned nothing. Instead of rewriting it, I
@@ -91,7 +121,11 @@ checked whether the data had arrived. A count with `max(TimeGenerated)` showed t
 from 140 to 240 rows a minute later. The first query had run before Data Explorer finished loading
 the batch: delayed data, not a broken query.
 
-![Attack window by event ID](screenshots/02-attack-window-by-event.png)
+![The first spray query returned no rows](screenshots/investigation-05-no-rows.png)
+
+![The table had grown to 240 rows: the data was still loading](screenshots/investigation-06-data-arrived.png)
+
+![The attack window by event ID](screenshots/investigation-07-attack-window-by-event.png)
 
 ### 4. What the spray looks like
 
@@ -105,7 +139,7 @@ All eight came from `192.168.10.104`, all logon type 3, within half a second. Ka
 DC01's logs could. The key triage finding is the **one 4624 for `jsmith` from the same IP in the
 same second**: the account that fell.
 
-![Spray failures by SubStatus](screenshots/03-spray-4625-substatus.png)
+![Spray failures by SubStatus](screenshots/investigation-08-spray-substatus.png)
 
 ### 5. What gives Kerberoasting away
 
@@ -147,6 +181,6 @@ opens an anonymous SMB session first, and DC01 accepts it (`Null Auth: True` in 
 |---|---|
 | [`Export-SecurityEvents.ps1`](Export-SecurityEvents.ps1) | Exports DC01's logon and Kerberos events to CSV |
 | [`investigation.kql`](investigation.kql) | Every query used above |
-| [`screenshots/`](screenshots/) | Query results |
+| [`screenshots/`](screenshots/) | Setup, attack and investigation evidence, in order. Passwords are redacted |
 
 Kept out of the repo: the ticket hash, the wordlist and the raw CSV exports.
